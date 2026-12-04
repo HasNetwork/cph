@@ -84,6 +84,16 @@
                     "default": "",
                     "description": "%cph.general.saveLocation.description%"
                 },
+                "cph.general.problemSaveLocation": {
+                    "type": "string",
+                    "default": "",
+                    "description": "%cph.general.problemSaveLocation.description%"
+                },
+                "cph.general.probSaveLocation": {
+                    "type": "string",
+                    "default": "",
+                    "description": "%cph.general.probSaveLocation.description%"
+                },
                 "cph.general.timeOut": {
                     "type": "number",
                     "default": 3000,

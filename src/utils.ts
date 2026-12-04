@@ -1,11 +1,9 @@
-import { spawn } from 'child_process';
-import { existsSync, readdirSync, readFileSync } from 'fs';
-import { platform } from 'os';
+import { existsSync, readdirSync, rmdirSync, unlinkSync } from 'fs';
 import path from 'path';
 import * as vscode from 'vscode';
 
 import config from './config';
-import { getProbSaveLocation } from './parser';
+import { getExistingProbLocation, getProblem } from './parser';
 import {
     getCArgsPref,
     getCppArgsPref,
@@ -232,43 +230,36 @@ export const checkUnsupported = (srcPath: string): boolean => {
 /** Deletes the .prob problem file for a given source code path. */
 export const deleteProblemFile = async (srcPath: string) => {
     globalThis.reporter.sendTelemetryEvent(telmetry.DELETE_ALL_TESTCASES);
-    const probPath = getProbSaveLocation(srcPath);
+    const probPath = getExistingProbLocation(srcPath);
+    if (!probPath || !existsSync(probPath)) {
+        return;
+    }
 
     globalThis.logger.log('Deleting problem file', probPath);
     try {
-        if (platform() === 'win32') {
-            spawn('cmd.exe', ['/c', 'del', probPath]);
-        } else {
-            spawn('rm', [probPath]);
-        }
+        unlinkSync(probPath);
     } catch (error) {
         globalThis.logger.error('Error while deleting problem file ', error);
+        return;
     }
 
-    // Sleep for half second
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    // If the folder is now empty, remove the folder too
+    // If the .cph folder is now empty, remove the folder too
     const probFolder = path.dirname(probPath);
-    const files = readdirSync(probFolder);
-    if (files.length === 0) {
-        globalThis.logger.log(
-            'Deleting problem folder',
-            probFolder,
-            'as it is empty',
-        );
-        try {
-            if (platform() === 'win32') {
-                spawn('cmd.exe', ['/c', 'rmdir', probFolder]);
-            } else {
-                spawn('rmdir', [probFolder]);
-            }
-        } catch (error) {
-            globalThis.logger.error(
-                'Error while deleting problem folder ',
-                error,
+    try {
+        if (
+            path.basename(probFolder) === '.cph' &&
+            existsSync(probFolder) &&
+            readdirSync(probFolder).length === 0
+        ) {
+            globalThis.logger.log(
+                'Deleting problem folder',
+                probFolder,
+                'as it is empty',
             );
+            rmdirSync(probFolder);
         }
+    } catch (error) {
+        globalThis.logger.error('Error while deleting problem folder ', error);
     }
 };
 
@@ -280,10 +271,5 @@ export const getProblemForDocument = (
     }
 
     const srcPath = document.fileName;
-    const probPath = getProbSaveLocation(srcPath);
-    if (!existsSync(probPath)) {
-        return undefined;
-    }
-    const problem: Problem = JSON.parse(readFileSync(probPath).toString());
-    return problem;
+    return getProblem(srcPath) ?? undefined;
 };

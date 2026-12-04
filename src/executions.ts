@@ -141,21 +141,25 @@ export const runTestCase = (
         }
     }
 
-    process.on('error', (err) => {
-        globalThis.logger.error(err);
-        vscode.window.showErrorMessage(
-            localize(
-                'cph.executor.launchError',
-                "Could not launch testcase process. Is '{0}' in your PATH?",
-                language.compiler,
-            ),
-        );
-    });
-
     const begin = Date.now();
     const ret: Promise<Run> = new Promise((resolve) => {
+        let settled = false;
         runningBinaries.push(process);
-        process.on('exit', (code, signal) => {
+
+        process.stdout.on('data', (data) => {
+            result.stdout += data;
+        });
+        process.stderr.on('data', (data) => (result.stderr += data));
+
+        process.stdin.on('error', (err) => {
+            globalThis.logger.error('STDIN error', err);
+        });
+
+        process.on('close', (code, signal) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
             clearTimeout(killer);
             const end = Date.now();
             result.code = code;
@@ -168,16 +172,28 @@ export const runTestCase = (
             resolve(result);
         });
 
-        process.stdout.on('data', (data) => {
-            result.stdout += data;
-        });
-        process.stderr.on('data', (data) => (result.stderr += data));
-
         process.on('error', (err) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            globalThis.logger.error(err);
+            vscode.window.showErrorMessage(
+                localize(
+                    'cph.executor.launchError',
+                    "Could not launch testcase process. Is '{0}' in your PATH?",
+                    language.compiler,
+                ),
+            );
             clearTimeout(killer);
             const end = Date.now();
             result.code = 1;
             result.signal = err.name;
+            if (err.message) {
+                result.stderr = result.stderr
+                    ? `${result.stderr}\n${err.message}`
+                    : err.message;
+            }
             result.time = end - begin;
             const idx = runningBinaries.indexOf(process);
             if (idx > -1) {

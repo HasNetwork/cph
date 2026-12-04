@@ -1,58 +1,105 @@
 import path from 'path';
 import fs from 'fs';
+import * as vscode from 'vscode';
 import { Problem } from './types';
-import { getSaveLocationPref } from './preferences';
-import crypto from 'crypto';
+import { getProbSaveLocationPref, getSaveLocationPref } from './preferences';
+import {
+    findProbFile,
+    getDefaultProbSaveLocation,
+    hydrateLoadedProblem,
+    prepareProblemForSave,
+} from './utils/probPath';
+
+const getWorkspaceRoot = (srcPath: string): string | undefined => {
+    const folder = vscode.workspace.getWorkspaceFolder(
+        vscode.Uri.file(srcPath),
+    );
+    if (folder) {
+        return folder.uri.fsPath;
+    }
+    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+};
 
 /**
- *  Get the location (file path) to save the generated problem file in. If save
- *  location is available in preferences, returns that, otherwise returns the
- *  director of active file. The extension is `.prob`.
+ * Find an existing `.prob` file for `srcPath`, searching the source file's
+ * `.cph` directory first, then any configured `probSaveLocation`, then the
+ * project/workspace root's `.cph` directory, then any custom save location
+ * preference.
+ */
+export const getExistingProbLocation = (srcPath: string): string | null => {
+    const savePreference = getSaveLocationPref();
+    const probSaveLocationTemplate = getProbSaveLocationPref();
+    const workspaceRoot = getWorkspaceRoot(srcPath);
+    return findProbFile(
+        srcPath,
+        savePreference,
+        workspaceRoot,
+        probSaveLocationTemplate,
+    );
+};
+
+/**
+ *  Get the location (file path) to save the generated problem file in.
+ *  If an existing `.prob` file is detected (in the source file's `.cph` folder,
+ *  configured `probSaveLocation`, project root `.cph` folder, or save
+ *  location), returns that path; otherwise returns the default portable path
+ *  using the extension `.prob`.
  *
  *  @param srcPath location of the source code
+ *  @param problem optional problem metadata for resolving path template tokens
  */
-export const getProbSaveLocation = (srcPath: string): string => {
+export const getProbSaveLocation = (
+    srcPath: string,
+    problem?: Pick<Problem, 'name' | 'url' | 'group'>,
+): string => {
     const savePreference = getSaveLocationPref();
-    const srcFileName = path.basename(srcPath);
-    const srcFolder = path.dirname(srcPath);
-    const hash = crypto
-        .createHash('md5')
-        .update(srcPath)
-        .digest('hex')
-        .substr(0);
-    const baseProbName = `.${srcFileName}_${hash}.prob`;
-    const cphFolder = path.join(srcFolder, '.cph');
-    if (savePreference && savePreference !== '') {
-        return path.join(savePreference, baseProbName);
-    }
-    return path.join(cphFolder, baseProbName);
+    const probSaveLocationTemplate = getProbSaveLocationPref();
+    const workspaceRoot = getWorkspaceRoot(srcPath);
+    return (
+        findProbFile(
+            srcPath,
+            savePreference,
+            workspaceRoot,
+            probSaveLocationTemplate,
+        ) ??
+        getDefaultProbSaveLocation(
+            srcPath,
+            savePreference,
+            workspaceRoot,
+            probSaveLocationTemplate,
+            problem,
+        )
+    );
 };
 
 /** Get the problem for a source, `null` if does not exist on the filesystem. */
 export const getProblem = (srcPath: string): Problem | null => {
-    const probPath = getProbSaveLocation(srcPath);
-    let problem: string;
+    const probPath = getExistingProbLocation(srcPath);
+    if (!probPath) {
+        return null;
+    }
     try {
-        problem = fs.readFileSync(probPath).toString();
-        return JSON.parse(problem);
+        const problem = fs.readFileSync(probPath).toString();
+        const parsed: Problem = JSON.parse(problem);
+        return hydrateLoadedProblem(parsed, srcPath);
     } catch (err) {
         return null;
     }
 };
 
-/** Save the problem (metadata) */
+/** Save the problem (metadata) with portable non-absolute paths */
 export const saveProblem = (srcPath: string, problem: Problem) => {
-    const srcFolder = path.dirname(srcPath);
-    const cphFolder = path.join(srcFolder, '.cph');
+    const probPath = getProbSaveLocation(srcPath, problem);
+    const probDir = path.dirname(probPath);
 
-    if (getSaveLocationPref() === '' && !fs.existsSync(cphFolder)) {
+    if (!fs.existsSync(probDir)) {
         globalThis.logger.log('Making .cph folder');
-        fs.mkdirSync(cphFolder);
+        fs.mkdirSync(probDir, { recursive: true });
     }
 
-    const probPath = getProbSaveLocation(srcPath);
+    const problemToSave = prepareProblemForSave(problem, srcPath, probPath);
     try {
-        fs.writeFileSync(probPath, JSON.stringify(problem));
+        fs.writeFileSync(probPath, JSON.stringify(problemToSave));
     } catch (err) {
         throw new Error(err as string);
     }

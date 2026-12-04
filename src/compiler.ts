@@ -229,8 +229,12 @@ const getDotnetProjectLocation = (
 const createDotnetProject = async (
     language: Language,
     srcPath: string,
-): Promise<boolean> => {
-    const result = new Promise<boolean>((resolve) => {
+): Promise<{ ok: boolean; error?: string; exitCode?: number | null }> => {
+    const result = new Promise<{
+        ok: boolean;
+        error?: string;
+        exitCode?: number | null;
+    }>((resolve) => {
         const projDir = path.dirname(
             getDotnetProjectLocation(language, srcPath),
         );
@@ -239,30 +243,44 @@ const createDotnetProject = async (
         const args = ['new', 'console', '--force', '-o', projDir];
         const newProj = spawn(language.compiler, args);
 
-        let error = '';
+        let stderr = '';
+        let stdout = '';
+        let settled = false;
 
         newProj.stderr.on('data', (data) => {
-            error += data;
+            stderr += data;
         });
 
-        newProj.on('exit', (exitcode) => {
-            const exitCode = exitcode || 0;
-            const hideWarningsWhenCompiledOK = getHideStderrorWhenCompiledOK();
+        newProj.stdout.on('data', (data) => {
+            stdout += data;
+        });
 
-            if (exitCode !== 0) {
-                ocWrite(
-                    `Exit code: ${exitCode} Errors while creating new .NET project:\n` +
-                        error,
-                );
+        newProj.on('close', (exitcode, signal) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+
+            const exitCode = exitcode ?? (signal ? 1 : 0);
+            const hideWarningsWhenCompiledOK = getHideStderrorWhenCompiledOK();
+            const combinedOutput = [stderr.trim(), stdout.trim()]
+                .filter(Boolean)
+                .join('\n');
+
+            if (exitcode !== 0 || signal !== null) {
+                const msg =
+                    `Exit code: ${exitcode ?? signal} Errors while creating new .NET project:\n` +
+                    combinedOutput;
+                ocWrite(msg);
                 ocShow();
-                resolve(false);
+                resolve({ ok: false, error: msg, exitCode: exitcode });
                 return;
             }
 
-            if (!hideWarningsWhenCompiledOK && error.trim() !== '') {
+            if (!hideWarningsWhenCompiledOK && stderr.trim() !== '') {
                 ocWrite(
                     `Exit code: ${exitCode} Warnings while creating new .NET project:\n ` +
-                        error,
+                        stderr,
                 );
                 ocShow();
             }
@@ -287,20 +305,26 @@ const createDotnetProject = async (
                         { windowsVerbatimArguments: true },
                     );
                 }
-                resolve(true);
+                resolve({ ok: true });
             } catch (err) {
                 globalThis.logger.error('Error while copying source code', err);
-                ocWrite('Errors while creating new .NET project:\n' + err);
+                const msg = 'Errors while creating new .NET project:\n' + err;
+                ocWrite(msg);
                 ocShow();
-                resolve(false);
+                resolve({ ok: false, error: msg });
             }
         });
 
         newProj.on('error', (err) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
             globalThis.logger.log(err);
-            ocWrite('Errors while creating new .NET project:\n' + err);
+            const msg = 'Errors while creating new .NET project:\n' + err;
+            ocWrite(msg);
             ocShow();
-            resolve(false);
+            resolve({ ok: false, error: msg });
         });
     });
 
@@ -331,10 +355,21 @@ export const compileFile = async (srcPath: string): Promise<boolean> => {
         env: process.env,
     };
 
+    getJudgeViewProvider().extensionToJudgeViewMessage({
+        command: 'compiling-start',
+    });
+
     if (language.name === 'csharp') {
         if (language.compiler.includes('dotnet')) {
             const projResult = await createDotnetProject(language, srcPath);
-            if (!projResult) {
+            if (!projResult.ok) {
+                getJudgeViewProvider().extensionToJudgeViewMessage({
+                    command: 'compilation-error',
+                    error:
+                        projResult.error ||
+                        'Errors while creating new .NET project.',
+                    exitCode: projResult.exitCode,
+                });
                 getJudgeViewProvider().extensionToJudgeViewMessage({
                     command: 'compiling-stop',
                 });
@@ -352,9 +387,6 @@ export const compileFile = async (srcPath: string): Promise<boolean> => {
         }
     }
 
-    getJudgeViewProvider().extensionToJudgeViewMessage({
-        command: 'compiling-start',
-    });
     const flags: string[] = getFlags(language, srcPath);
     globalThis.logger.log('Compiling with flags', flags);
     const result = new Promise<boolean>((resolve) => {
@@ -362,31 +394,55 @@ export const compileFile = async (srcPath: string): Promise<boolean> => {
         try {
             compiler = spawn(language.compiler, flags, spawnOpts);
         } catch (err) {
-            vscode.window.showErrorMessage(
-                localize(
-                    'cph.compiler.launchError',
-                    'Could not launch the compiler {0}. Is it installed?',
-                    language.compiler,
-                ),
+            const launchError = localize(
+                'cph.compiler.launchError',
+                'Could not launch the compiler {0}. Is it installed?',
+                language.compiler,
             );
-            throw err;
+            vscode.window.showErrorMessage(launchError);
+            const detail = err instanceof Error ? err.message : String(err);
+            getJudgeViewProvider().extensionToJudgeViewMessage({
+                command: 'compilation-error',
+                error: `${launchError}\n${detail}`,
+            });
+            getJudgeViewProvider().extensionToJudgeViewMessage({
+                command: 'compiling-stop',
+            });
+            getJudgeViewProvider().extensionToJudgeViewMessage({
+                command: 'not-running',
+            });
+            resolve(false);
+            return;
         }
-        let error = '';
+        let stderr = '';
+        let stdout = '';
+        let settled = false;
 
         compiler.stderr.on('data', (data) => {
-            error += data;
+            stderr += data;
+        });
+
+        compiler.stdout.on('data', (data) => {
+            stdout += data;
         });
 
         compiler.on('error', (err) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
             globalThis.logger.error(err);
-            ocWrite(
-                localize(
-                    'cph.compiler.compilationError',
-                    'Errors while compiling:\n{0}\n\nHint: Is the compiler {1} installed? Check the compiler command in cph settings for the current language.',
-                    err.message,
-                    language.compiler,
-                ),
+            const errorMsg = localize(
+                'cph.compiler.compilationError',
+                'Errors while compiling:\n{0}\n\nHint: Is the compiler {1} installed? Check the compiler command in cph settings for the current language.',
+                err.message,
+                language.compiler,
             );
+            ocWrite(errorMsg);
+            getJudgeViewProvider().extensionToJudgeViewMessage({
+                command: 'compilation-error',
+                error: errorMsg,
+            });
             getJudgeViewProvider().extensionToJudgeViewMessage({
                 command: 'compiling-stop',
             });
@@ -397,16 +453,36 @@ export const compileFile = async (srcPath: string): Promise<boolean> => {
             resolve(false);
         });
 
-        compiler.on('exit', (exitcode) => {
-            const exitCode = exitcode || 0;
+        compiler.on('close', (exitcode, signal) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
             const hideWarningsWhenCompiledOK = getHideStderrorWhenCompiledOK();
 
-            if (exitCode !== 0) {
+            if (exitcode !== 0 || signal !== null) {
+                const combinedOutput = [stderr.trim(), stdout.trim()]
+                    .filter(Boolean)
+                    .join('\n');
+                const errorHeader =
+                    signal !== null
+                        ? `Compiler terminated by signal: ${signal}`
+                        : `Exit code: ${exitcode}`;
+                const errorMessage = combinedOutput
+                    ? `${errorHeader}\n${combinedOutput}`
+                    : errorHeader;
+
                 ocWrite(
-                    `Exit code: ${exitCode} Errors while compiling:\n` + error,
+                    `Exit code: ${exitcode ?? signal} Errors while compiling:\n` +
+                        combinedOutput,
                 );
                 ocShow();
-                globalThis.logger.error('Compilation failed');
+                globalThis.logger.error('Compilation failed', errorMessage);
+                getJudgeViewProvider().extensionToJudgeViewMessage({
+                    command: 'compilation-error',
+                    error: errorMessage,
+                    exitCode: exitcode,
+                });
                 getJudgeViewProvider().extensionToJudgeViewMessage({
                     command: 'compiling-stop',
                 });
@@ -417,10 +493,10 @@ export const compileFile = async (srcPath: string): Promise<boolean> => {
                 return;
             }
 
-            if (!hideWarningsWhenCompiledOK && error.trim() !== '') {
+            if (!hideWarningsWhenCompiledOK && stderr.trim() !== '') {
                 ocWrite(
-                    `Exit code: ${exitCode} Warnings while compiling:\n ` +
-                        error,
+                    `Exit code: ${exitcode} Warnings while compiling:\n ` +
+                        stderr,
                 );
                 ocShow();
             }

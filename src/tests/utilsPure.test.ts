@@ -1,5 +1,6 @@
 globalThis.logger = { ...console };
 import {
+    getRuntimeErrorInfo,
     serializeForInlineScript,
     words_in_text,
     toPascalCase,
@@ -129,5 +130,62 @@ describe('serializeForInlineScript', () => {
 
         expect(serialized).not.toMatch(/[<>&\u2028\u2029]/u);
         expect(JSON.parse(serialized)).toEqual({ value });
+    });
+});
+
+describe('getRuntimeErrorInfo', () => {
+    test('detects POSIX crash signals with human-readable descriptions', () => {
+        const info = getRuntimeErrorInfo({
+            code: null,
+            signal: 'SIGSEGV',
+            stderr: '',
+            timeOut: false,
+        });
+        expect(info.isRuntimeError).toBe(true);
+        expect(info.summary).toBe('SIGSEGV (Segmentation fault)');
+        expect(info.details).toBe('');
+    });
+
+    test('detects non-zero exit code with stderr details', () => {
+        const info = getRuntimeErrorInfo({
+            code: 1,
+            signal: null,
+            stderr: 'ZeroDivisionError: division by zero\n',
+            timeOut: false,
+        });
+        expect(info.isRuntimeError).toBe(true);
+        expect(info.summary).toBe('Exited with code 1');
+        expect(info.details).toBe('ZeroDivisionError: division by zero');
+    });
+
+    test('describes Windows access violation exit code', () => {
+        const info = getRuntimeErrorInfo({
+            code: 3221225477,
+            signal: null,
+            stderr: '',
+            timeOut: false,
+        });
+        expect(info.isRuntimeError).toBe(true);
+        expect(info.summary).toContain('0xC0000005');
+    });
+
+    test('does not classify timeout or zero exit code as runtime error', () => {
+        expect(
+            getRuntimeErrorInfo({
+                code: null,
+                signal: 'SIGTERM',
+                stderr: '',
+                timeOut: true,
+            }).isRuntimeError,
+        ).toBe(false);
+
+        expect(
+            getRuntimeErrorInfo({
+                code: 0,
+                signal: null,
+                stderr: 'debug output',
+                timeOut: false,
+            }).isRuntimeError,
+        ).toBe(false);
     });
 });

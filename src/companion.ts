@@ -4,7 +4,7 @@ import { Problem, CphSubmitResponse, CphEmptyResponse } from './types';
 import { saveProblem } from './parser';
 import * as vscode from 'vscode';
 import path from 'path';
-import { writeFileSync, readFileSync, existsSync } from 'fs';
+import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs';
 import { isCodeforcesUrl, isLuoguUrl, isAtCoderUrl, randomId } from './utils';
 import {
     getDefaultLangPref,
@@ -17,11 +17,13 @@ import {
     includeProblemIndex,
     wordRegex,
     doTemplateFileVariableReplacement,
+    getProblemSaveLocationPref,
 } from './preferences';
 import { getProblemName } from './submit';
 import { spawn } from 'child_process';
 import { getJudgeViewProvider } from './extension';
 import { words_in_text, toPascalCase } from './utilsPure';
+import { resolveCodeSavePath } from './utils/probPath';
 import telmetry from './telmetry';
 import os from 'os';
 import localize from './i18n';
@@ -275,7 +277,14 @@ const handleNewProblem = async (problem: Problem) => {
         problem.name = splitUrl[splitUrl.length - 1];
     }
     const problemFileName = getProblemFileName(problem, extn);
-    const srcPath = path.join(folder, problemFileName);
+    const saveTemplate = getProblemSaveLocationPref();
+    const srcPath = resolveCodeSavePath(
+        saveTemplate,
+        folder,
+        problem,
+        problemFileName,
+        extn,
+    );
 
     // Add fields absent in competitive companion.
     problem.srcPath = srcPath;
@@ -284,6 +293,11 @@ const handleNewProblem = async (problem: Problem) => {
         // Pass in index to avoid generating duplicate id
         id: randomId(index),
     }));
+
+    const srcDir = path.dirname(srcPath);
+    if (!existsSync(srcDir)) {
+        mkdirSync(srcDir, { recursive: true });
+    }
 
     if (!existsSync(srcPath)) {
         writeFileSync(srcPath, '');
@@ -305,10 +319,7 @@ const handleNewProblem = async (problem: Problem) => {
                         readFileSync(templateLocation).toString();
 
                     if (extn == 'java') {
-                        const className = path.basename(
-                            problemFileName,
-                            '.java',
-                        );
+                        const className = path.basename(srcPath, '.java');
                         templateContents = templateContents.replace(
                             'CLASS_NAME',
                             className,

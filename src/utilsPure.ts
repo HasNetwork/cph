@@ -63,3 +63,94 @@ export const serializeForInlineScript = (value: unknown): string => {
         .replace(/\u2028/g, '\\u2028')
         .replace(/\u2029/g, '\\u2029');
 };
+
+export type RuntimeErrorInfo = {
+    isRuntimeError: boolean;
+    summary: string;
+    details: string;
+};
+
+const SIGNAL_DESCRIPTIONS: Record<string, string> = {
+    SIGSEGV: 'Segmentation fault',
+    SIGFPE: 'Floating point exception / division by zero',
+    SIGABRT: 'Aborted',
+    SIGBUS: 'Bus error',
+    SIGILL: 'Illegal instruction',
+    SIGKILL: 'Killed',
+    SIGTERM: 'Terminated',
+    SIGPIPE: 'Broken pipe',
+    SIGSYS: 'Bad system call',
+};
+
+const EXIT_CODE_DESCRIPTIONS: Record<number, string> = {
+    // Windows NTSTATUS codes (unsigned and signed 32-bit representations)
+    3221225477: '0xC0000005: Access violation / Segmentation fault',
+    [-1073741819]: '0xC0000005: Access violation / Segmentation fault',
+    3221225620: '0xC0000094: Integer division by zero',
+    [-1073741676]: '0xC0000094: Integer division by zero',
+    3221225725: '0xC00000FD: Stack overflow',
+    [-1073741571]: '0xC00000FD: Stack overflow',
+    3221226505: '0xC0000409: Stack buffer overrun',
+    [-1073740791]: '0xC0000409: Stack buffer overrun',
+    3221225501: '0xC000001D: Illegal instruction',
+    [-1073741795]: '0xC000001D: Illegal instruction',
+    3221226356: '0xC0000374: Heap corruption',
+    [-1073740940]: '0xC0000374: Heap corruption',
+    // POSIX 128 + signal exit codes
+    132: 'SIGILL: Illegal instruction',
+    134: 'SIGABRT: Aborted',
+    135: 'SIGBUS: Bus error',
+    136: 'SIGFPE: Floating point exception / division by zero',
+    137: 'SIGKILL: Killed',
+    139: 'SIGSEGV: Segmentation fault',
+};
+
+/**
+ * Classifies a testcase run result and formats a human-readable runtime error
+ * summary and details when the process crashed or exited with a non-zero code.
+ */
+export const getRuntimeErrorInfo = (run: {
+    code: number | null;
+    signal: string | null;
+    stderr: string;
+    timeOut: boolean;
+}): RuntimeErrorInfo => {
+    const details = (run.stderr || '').trim();
+
+    if (run.timeOut) {
+        return {
+            isRuntimeError: false,
+            summary: '',
+            details,
+        };
+    }
+
+    if (run.signal !== null && run.signal !== '') {
+        const desc = SIGNAL_DESCRIPTIONS[run.signal];
+        const summary = desc ? `${run.signal} (${desc})` : run.signal;
+        return {
+            isRuntimeError: true,
+            summary,
+            details,
+        };
+    }
+
+    if (run.code !== null && run.code !== 0) {
+        const desc = EXIT_CODE_DESCRIPTIONS[run.code];
+        const summary = desc
+            ? `Exit code ${run.code} (${desc})`
+            : `Exited with code ${run.code}`;
+        return {
+            isRuntimeError: true,
+            summary,
+            details,
+        };
+    }
+
+    return {
+        isRuntimeError: false,
+        summary: '',
+        details,
+    };
+};
+

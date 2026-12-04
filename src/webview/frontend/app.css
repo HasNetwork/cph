@@ -1047,3 +1047,92 @@ body.vscode-light .btn .color-orange {
 .footer-btn-row-2 {
     grid-column: span 2;
 }
+
+/* Compilation and runtime error boxes */
+.error-panel {
+    margin: 8px 10px;
+    padding: 8px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--vscode-inputValidation-errorBorder, #be1100);
+    background-color: var(
+        --vscode-inputValidation-errorBackground,
+        rgba(90, 29, 29, 0.55)
+    );
+}
+
+.runtime-error-box {
+    margin: 0 0 10px 0;
+}
+
+.error-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.error-panel-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: bold;
+    color: var(--vscode-errorForeground, #f48771);
+}
+
+.error-panel-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.error-panel-action {
+    cursor: pointer !important;
+    opacity: 0.75;
+    font-size: 85%;
+    padding: 2px 4px;
+}
+
+.error-panel-action:hover {
+    opacity: 1;
+}
+
+.error-panel-summary {
+    font-family: Consolas, 'Ubuntu Mono', monospace;
+    font-size: 0.9em;
+    margin-bottom: 6px;
+    color: var(--vscode-editor-foreground, #f48771);
+    word-break: break-word;
+}
+
+.error-panel-output {
+    margin: 0;
+    padding: 6px 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 250px;
+    overflow-y: auto;
+    font-size: 0.9em;
+    background: rgba(0, 0, 0, 0.25) !important;
+    color: var(--vscode-editor-foreground, #ffd4cc) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+body.vscode-light .error-panel {
+    background-color: var(
+        --vscode-inputValidation-errorBackground,
+        rgba(242, 222, 222, 0.85)
+    );
+    border-color: var(--vscode-inputValidation-errorBorder, #be1100);
+}
+
+body.vscode-light .error-panel-title {
+    color: var(--vscode-errorForeground, #a1260d);
+}
+
+body.vscode-light .error-panel-output {
+    background: rgba(255, 255, 255, 0.75) !important;
+    color: #2b2b2b !important;
+    border: 1px solid rgba(190, 17, 0, 0.25) !important;
+}
+

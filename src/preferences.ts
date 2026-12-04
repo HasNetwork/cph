@@ -45,6 +45,12 @@ export const getSaveLocationPref = (): string => {
     return pref;
 };
 
+export const getProblemSaveLocationPref = (): string =>
+    (getPreference('general.problemSaveLocation') || '').trim();
+
+export const getProbSaveLocationPref = (): string =>
+    (getPreference('general.probSaveLocation') || '').trim();
+
 export const getHideStderrorWhenCompiledOK = (): boolean =>
     getPreference('general.hideStderrorWhenCompiledOK');
 

@@ -259,6 +259,7 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
         switch (message.command) {
             case 'waiting-for-submit':
             case 'compiling-start':
+            case 'compilation-error':
             case 'run-all': {
                 this.focus();
             }

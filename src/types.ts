@@ -5,6 +5,8 @@ import * as vscode from 'vscode';
 /** Valid name for a VS Code preference section for the extension */
 export type prefSection =
     | 'general.saveLocation'
+    | 'general.problemSaveLocation'
+    | 'general.probSaveLocation'
     | 'general.defaultLanguage'
     | 'general.defaultOnlineJudge'
     | 'general.timeOut'
@@ -268,6 +270,12 @@ export type CompilingStopCommand = {
     command: 'compiling-stop';
 };
 
+export type CompilationErrorCommand = {
+    command: 'compilation-error';
+    error: string;
+    exitCode?: number | null;
+};
+
 export type RunAllInWebViewCommand = {
     command: 'run-all';
 };
@@ -313,6 +321,7 @@ export type VSToWebViewMessage =
     | RunAllInWebViewCommand
     | CompilingStartCommand
     | CompilingStopCommand
+    | CompilationErrorCommand
     | WaitingForSubmitCommand
     | SubmitFinishedCommand
     | NotRunningCommand

@@ -1,0 +1,247 @@
+name: Sync Upstream and Release
+
+on:
+    schedule:
+        # Check agrawal-d/cph every 6 hours
+        - cron: '0 */6 * * *'
+    workflow_dispatch:
+        inputs:
+            upstream_ref:
+                description: 'Upstream branch or tag to merge from agrawal-d/cph'
+                required: false
+                default: 'main'
+            force_release:
+                description: 'Create a release even if upstream has no new commits'
+                required: false
+                type: boolean
+                default: false
+
+concurrency:
+    group: sync-upstream
+    cancel-in-progress: false
+
+permissions:
+    contents: write
+    pull-requests: write
+    models: read
+
+jobs:
+    sync-and-release:
+        runs-on: ubuntu-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+                  token: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+            - name: Configure git
+              run: |
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            - name: Fetch upstream agrawal-d/cph
+              id: upstream
+              env:
+                  UPSTREAM_REF: ${{ inputs.upstream_ref || 'main' }}
+              run: |
+                  git remote add upstream https://github.com/agrawal-d/cph.git || git remote set-url upstream https://github.com/agrawal-d/cph.git
+                  git fetch upstream "$UPSTREAM_REF" --tags
+
+                  BEHIND_COUNT=$(git rev-list --count "HEAD..upstream/$UPSTREAM_REF")
+                  UPSTREAM_SHA=$(git rev-parse --short "upstream/$UPSTREAM_REF")
+                  echo "behind_count=$BEHIND_COUNT" >> "$GITHUB_OUTPUT"
+                  echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+                  echo "upstream_ref=$UPSTREAM_REF" >> "$GITHUB_OUTPUT"
+
+                  echo "Commits ahead in upstream/$UPSTREAM_REF: $BEHIND_COUNT (HEAD: $UPSTREAM_SHA)"
+
+                  if [ "$BEHIND_COUNT" -gt 0 ]; then
+                    git log --oneline "HEAD..upstream/$UPSTREAM_REF" > /tmp/upstream_commits.txt
+                    cat /tmp/upstream_commits.txt
+                  fi
+
+            - name: Exit early if already up to date
+              if: steps.upstream.outputs.behind_count == '0' && inputs.force_release != true
+              run: |
+                  echo "Repository is already up to date with agrawal-d/cph."
+
+            - name: Setup Node.js
+              if: steps.upstream.outputs.behind_count != '0' || inputs.force_release == true
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: 'npm'
+
+            - name: Merge upstream and resolve conflicts
+              id: merge
+              if: steps.upstream.outputs.behind_count != '0'
+              env:
+                  UPSTREAM_REF: ${{ steps.upstream.outputs.upstream_ref }}
+                  UPSTREAM_SHA: ${{ steps.upstream.outputs.upstream_sha }}
+                  HAS_SYNC_TOKEN: ${{ secrets.SYNC_TOKEN != '' }}
+                  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+                  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+                  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+                  CONFLICT_RESOLVER_MODEL: ${{ vars.CONFLICT_RESOLVER_MODEL }}
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  RESOLVED_FILES_LIST: /tmp/resolved_files.txt
+              run: |
+                  set +e
+                  git merge "upstream/$UPSTREAM_REF" --no-commit --no-ff
+                  MERGE_STATUS=$?
+                  set -e
+
+                  HAD_CONFLICTS="false"
+                  if [ "$MERGE_STATUS" -ne 0 ]; then
+                    HAD_CONFLICTS="true"
+                    echo "Merge conflicts detected. Running automated conflict resolver..."
+                    node .github/scripts/resolve-conflicts.mjs
+                  fi
+
+                  # Default GITHUB_TOKEN cannot push modifications to .github/workflows/*
+                  if [ "$HAS_SYNC_TOKEN" != "true" ]; then
+                    WORKFLOW_CHANGES=$(git diff --cached --name-only -- .github/workflows || true)
+                    if [ -n "$WORKFLOW_CHANGES" ]; then
+                      echo "Notice: Keeping fork .github/workflows files because SYNC_TOKEN PAT is not set."
+                      git checkout HEAD -- .github/workflows
+                    fi
+                  fi
+
+                  echo "had_conflicts=$HAD_CONFLICTS" >> "$GITHUB_OUTPUT"
+
+            - name: Install dependencies
+              if: steps.upstream.outputs.behind_count != '0' || inputs.force_release == true
+              run: npm ci || npm install
+
+            - name: Verify compilation, tests, and bundle
+              id: verify
+              if: steps.upstream.outputs.behind_count != '0' || inputs.force_release == true
+              env:
+                  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+                  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+                  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+                  CONFLICT_RESOLVER_MODEL: ${{ vars.CONFLICT_RESOLVER_MODEL }}
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  verify_build() {
+                    npm run test-compile && npm test && npm run vscode:prepublish
+                  }
+
+                  set +e
+                  verify_build > /tmp/verify.log 2>&1
+                  VERIFY_STATUS=$?
+                  set -e
+
+                  cat /tmp/verify.log
+
+                  if [ "$VERIFY_STATUS" -ne 0 ] && [ "${{ steps.merge.outputs.had_conflicts }}" = "true" ] && [ -s /tmp/resolved_files.txt ]; then
+                    echo "Initial verification failed after conflict resolution. Attempting one AI build-fix pass..."
+                    mapfile -t RESOLVED_FILES < /tmp/resolved_files.txt
+                    node .github/scripts/resolve-conflicts.mjs --fix-errors /tmp/verify.log "${RESOLVED_FILES[@]}"
+
+                    set +e
+                    verify_build > /tmp/verify.log 2>&1
+                    VERIFY_STATUS=$?
+                    set -e
+                    cat /tmp/verify.log
+                  fi
+
+                  echo "status=$VERIFY_STATUS" >> "$GITHUB_OUTPUT"
+
+            - name: Open fallback PR if verification failed
+              if: (steps.upstream.outputs.behind_count != '0' || inputs.force_release == true) && steps.verify.outputs.status != '0'
+              env:
+                  GH_TOKEN: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+                  UPSTREAM_SHA: ${{ steps.upstream.outputs.upstream_sha }}
+              run: |
+                  BRANCH="sync/upstream-${UPSTREAM_SHA}"
+                  git checkout -b "$BRANCH"
+                  git commit --no-edit -m "WIP: Sync upstream agrawal-d/cph (${UPSTREAM_SHA}) - needs verification" || true
+                  git push -f origin "$BRANCH"
+
+                  ERROR_TAIL=$(tail -n 80 /tmp/verify.log)
+                  gh pr create \
+                    --base main \
+                    --head "$BRANCH" \
+                    --title "Upstream sync (${UPSTREAM_SHA}) requires manual review" \
+                    --body "$(printf 'Automated sync with `agrawal-d/cph` (`%s`) failed verification.\n\n### Error Output\n```\n%s\n```' "$UPSTREAM_SHA" "$ERROR_TAIL")" \
+                    || gh pr edit "$BRANCH" --body "$(printf 'Automated sync with `agrawal-d/cph` (`%s`) failed verification.\n\n### Error Output\n```\n%s\n```' "$UPSTREAM_SHA" "$ERROR_TAIL")"
+                  exit 1
+
+            - name: Commit and push merged changes to main
+              if: steps.upstream.outputs.behind_count != '0' && steps.verify.outputs.status == '0'
+              env:
+                  UPSTREAM_SHA: ${{ steps.upstream.outputs.upstream_sha }}
+                  UPSTREAM_REF: ${{ steps.upstream.outputs.upstream_ref }}
+              run: |
+                  if [ -f .git/MERGE_HEAD ] || ! git diff --cached --quiet; then
+                    git commit -m "chore: merge upstream agrawal-d/cph@${UPSTREAM_SHA} (${UPSTREAM_REF})"
+                  fi
+                  git push origin HEAD:main
+
+            - name: Package VSIX extension
+              if: (steps.upstream.outputs.behind_count != '0' || inputs.force_release == true) && steps.verify.outputs.status == '0'
+              run: npx @vscode/vsce package --no-dependencies
+
+            - name: Create GitHub Release and update latest-vsix
+              if: (steps.upstream.outputs.behind_count != '0' || inputs.force_release == true) && steps.verify.outputs.status == '0'
+              env:
+                  GH_TOKEN: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+                  UPSTREAM_SHA: ${{ steps.upstream.outputs.upstream_sha }}
+                  HAD_CONFLICTS: ${{ steps.merge.outputs.had_conflicts }}
+              run: |
+                  HEAD_SHA=$(git rev-parse --short HEAD)
+                  DATE_TAG=$(date -u +%Y.%m.%d)
+                  RELEASE_TAG="v${DATE_TAG}-${HEAD_SHA}"
+                  VSIX_FILE=$(ls -1 *.vsix | head -n 1)
+
+                  if [ -z "$VSIX_FILE" ]; then
+                    echo "No VSIX package produced."
+                    exit 1
+                  fi
+
+                  {
+                    echo "## Upstream Sync Release (\`${RELEASE_TAG}\`)"
+                    echo ""
+                    echo "- **Fork commit**: \`${HEAD_SHA}\`"
+                    echo "- **Upstream (\`agrawal-d/cph\`) commit**: \`${UPSTREAM_SHA}\`"
+                    echo "- **Merge conflicts auto-resolved**: \`${HAD_CONFLICTS:-false}\`"
+                    echo "- **Build date (UTC)**: $(date -u)"
+                    if [ -s /tmp/upstream_commits.txt ]; then
+                      echo ""
+                      echo "### Merged Upstream Commits"
+                      echo '```'
+                      cat /tmp/upstream_commits.txt
+                      echo '```'
+                    fi
+                    echo ""
+                    echo "### Installation"
+                    echo "Download \`${VSIX_FILE}\` and run \`code --install-extension ${VSIX_FILE}\`."
+                  } > /tmp/release_notes.md
+
+                  if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+                    gh release upload "$RELEASE_TAG" "$VSIX_FILE" --clobber
+                    gh release edit "$RELEASE_TAG" --notes-file /tmp/release_notes.md
+                  else
+                    gh release create "$RELEASE_TAG" "$VSIX_FILE" \
+                      --title "CPH Build ${RELEASE_TAG}" \
+                      --notes-file /tmp/release_notes.md
+                  fi
+
+                  # Also create or update the rolling latest-vsix release
+                  if gh release view latest-vsix >/dev/null 2>&1; then
+                    assets=$(gh release view latest-vsix --json assets --jq '.assets[].name' 2>/dev/null || echo "")
+                    for asset in $assets; do
+                      gh release delete-asset latest-vsix "$asset" -y || true
+                    done
+                    gh release upload latest-vsix "$VSIX_FILE"
+                    gh release edit latest-vsix \
+                      --title "Latest VSIX Build" \
+                      --notes-file /tmp/release_notes.md
+                  else
+                    gh release create latest-vsix "$VSIX_FILE" \
+                      --title "Latest VSIX Build" \
+                      --notes-file /tmp/release_notes.md
+                  fi

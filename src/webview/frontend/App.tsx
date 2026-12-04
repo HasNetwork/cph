@@ -105,6 +105,8 @@ function Judge(props: {
     updateCases: React.Dispatch<React.SetStateAction<Case[]>>;
     onlineJudgeEnv: boolean;
     setOnlineJudgeEnv: (value: boolean) => void;
+    compilationError: string | null;
+    clearCompilationError: () => void;
 }) {
     const problem = props.problem;
     const cases = props.cases;
@@ -937,6 +939,40 @@ function Judge(props: {
                     {numPassed} / {total} {t('passedRate')}{' '}
                 </span>
             </div>
+            {props.compilationError && (
+                <div className="error-panel compilation-error-box">
+                    <div className="error-panel-header">
+                        <span className="error-panel-title">
+                            <i className="codicon codicon-error"></i>
+                            {t('compilationError')}
+                        </span>
+                        <span className="error-panel-actions">
+                            <span
+                                className="error-panel-action"
+                                onClick={() => {
+                                    navigator.clipboard.writeText(
+                                        props.compilationError || '',
+                                    );
+                                    notify(t('copiedToClipboard'));
+                                }}
+                                title={t('copiedToClipboard')}
+                            >
+                                {t('copy')}
+                            </span>
+                            <span
+                                className="error-panel-action"
+                                onClick={props.clearCompilationError}
+                                title={t('close')}
+                            >
+                                <i className="codicon codicon-close"></i>
+                            </span>
+                        </span>
+                    </div>
+                    <pre className="selectable error-panel-output">
+                        {props.compilationError}
+                    </pre>
+                </div>
+            )}
             <div className="results">{views}</div>
             <div className="margin-10">
                 <div className="action-container">
@@ -1410,6 +1446,9 @@ function App() {
     const [, setSaving] = useState<boolean>(false);
     const [showFallback, setShowFallback] = useState<boolean>(false);
     const [onlineJudgeEnv, setOnlineJudgeEnv] = useState<boolean>(false);
+    const [compilationError, setCompilationError] = useState<string | null>(
+        null,
+    );
 
     // Save the problem
     const save = () => {
@@ -1462,6 +1501,15 @@ function App() {
                     setProblem(data.problem);
                     setCases(getCasesFromProblem(data.problem));
                     setOnlineJudgeEnv(data.onlineJudgeEnv ?? false);
+                    setCompilationError(null);
+                    break;
+                }
+                case 'compiling-start': {
+                    setCompilationError(null);
+                    break;
+                }
+                case 'compilation-error': {
+                    setCompilationError(data.error);
                     break;
                 }
                 case 'run-single-result': {
@@ -1522,6 +1570,8 @@ function App() {
                 updateCases={setCases}
                 onlineJudgeEnv={onlineJudgeEnv}
                 setOnlineJudgeEnv={setOnlineJudgeEnv}
+                compilationError={compilationError}
+                clearCompilationError={() => setCompilationError(null)}
             />
         );
     } else {

@@ -6,6 +6,8 @@
     "cph.judgeViewContainer.title": "CPH Judge",
     "cph.configuration.title": "Competitive Programming Helper",
     "cph.general.saveLocation.description": "Location where generated .tcs and .bin files will be saved. Leave empty to save the file in the source file directory. Use this to clean up your folders.",
+    "cph.general.problemSaveLocation.description": "Directory or file path template where Competitive Companion saves the code file (and its .cph/.prob folder alongside it by default). Relative paths are resolved from the workspace root. Supported placeholders: {contest_id}, {problem_id}, {judge}, {group}, {name}, {filename}, {basename}, {ext}, {date}, {root}. Examples: '{contest_id}', '{contest_id}/code.{ext}', '{judge}/{contest_id}'. Leave empty to save in the workspace root.",
+    "cph.general.probSaveLocation.description": "Optional directory template for saving .prob files (e.g. '.cph', '{code_dir}/.cph', '{root}/.cph', '{root}/{contest_id}/.cph'). Relative paths are resolved from the code file's folder. Leave empty to save in '.cph' inside the code file's folder.",
     "cph.general.timeOut.description": "The time in ms for which a testcase is run before it is killed ( timed-out ).",
     "cph.general.hideStderrorWhenCompiledOK.description": "Ignore and don't show stderror when compilation exit code is zero.",
     "cph.general.ignoreSTDERROR.description": "If enabled, non-empty standard error will not result in testcase failing.",

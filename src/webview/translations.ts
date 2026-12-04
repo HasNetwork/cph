@@ -80,6 +80,8 @@ export const translations: Record<string, any> = {
         close: 'Close',
         online: 'online',
         compiling: 'Compiling',
+        compilationError: 'Compilation Error',
+        runtimeError: 'Runtime Error',
         feedbackTitle: 'Enjoying CPH?',
         feedbackDescription:
             'Mind sharing quick feedback in-app? It takes less than a minute and helps me improve CPH!',
@@ -237,6 +239,8 @@ export const translations: Record<string, any> = {
         close: '關閉',
         online: '在線上',
         compiling: '編譯中',
+        compilationError: '編譯錯誤',
+        runtimeError: '執行期錯誤',
         feedbackTitle: '喜歡 CPH 嗎？',
         feedbackDescription:
             '願意在擴充功能中分享簡短的意見嗎？不到一分鐘，就能幫助我改善 CPH！',
@@ -386,6 +390,8 @@ export const translations: Record<string, any> = {
         close: '关闭',
         online: '在线',
         compiling: '正在编译',
+        compilationError: '编译错误',
+        runtimeError: '运行时错误',
         feedbackTitle: '喜欢 CPH 吗？',
         feedbackDescription:
             '不介意在应用内分享快速反馈吗？只需不到一分钟，就能帮助我改进 CPH！',
@@ -535,6 +541,8 @@ export const translations: Record<string, any> = {
         close: '닫기',
         online: '접속 중',
         compiling: '컴파일 중',
+        compilationError: '컴파일 오류',
+        runtimeError: '런타임 오류',
         feedbackTitle: 'CPH가 마음에 드시나요?',
         feedbackDescription:
             '앱 내에서 간단한 피드백을 공유해 주시겠어요? 1분도 채 걸리지 않으며 CPH를 개선하는 데 도움이 됩니다!',
@@ -690,6 +698,8 @@ export const translations: Record<string, any> = {
         close: '閉じる',
         online: 'オンライン',
         compiling: 'コンパイル中',
+        compilationError: 'コンパイルエラー',
+        runtimeError: 'ランタイムエラー',
         feedbackTitle: 'CPH をお楽しみいただけていますか？',
         feedbackDescription:
             'アプリ内で簡単なフィードバックを共有していただけませんか？1分もかからず、CPH の改善に役立ちます！',

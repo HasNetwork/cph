@@ -1,4 +1,5 @@
 import { Case, VSToWebViewMessage, DiffResult, TokenDiff } from '../../types';
+import { getRuntimeErrorInfo } from '../../utilsPure';
 import { useState, createRef, useEffect } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 
@@ -108,23 +109,30 @@ export default function CaseView(props: {
     }, [running, checking]);
 
     useEffect(() => {
-        window.addEventListener('message', function (event) {
+        const handleMessage = (event: MessageEvent) => {
             const data: VSToWebViewMessage = event.data;
             switch (data.command) {
                 case 'not-running': {
                     setRunning(false);
+                    setChecking(false);
                     break;
                 }
             }
-        });
-    }, [props.case]);
+        };
+        window.addEventListener('message', handleMessage);
+        return () => {
+            window.removeEventListener('message', handleMessage);
+        };
+    }, []);
 
     let resultText = '';
     const stderror = result?.stderr;
-    // Handle several cases for result text
-    if (result?.signal) {
-        resultText = result?.signal;
-    } else if (result?.stdout) {
+    const runtimeError = result
+        ? getRuntimeErrorInfo(result)
+        : { isRuntimeError: false, summary: '', details: '' };
+
+    // Handle several cases for result text (actual stdout)
+    if (result?.stdout) {
         const rawStdout = result.stdout || ' ';
         if (rawStdout.endsWith('\r\n')) {
             resultText = rawStdout.slice(0, -2);
@@ -143,14 +151,23 @@ export default function CaseView(props: {
     if (running || checking) {
         resultText = '...';
     }
-    const passFailText = result
+    const caseStatusClass = result
         ? result.pass
-            ? t('passed')
-            : t('failed')
+            ? 'passed'
+            : 'failed'
         : '';
     const caseClassName =
-        'case ' + (running || checking ? 'running' : passFailText);
+        'case ' + (running || checking ? 'running' : caseStatusClass);
     const timeText = result?.timeOut ? t('timedOut') : result?.time + 'ms';
+    const statusLabel = result
+        ? result.pass
+            ? t('Passed')
+            : result.timeOut
+              ? t('timedOut')
+              : runtimeError.isRuntimeError
+                ? t('runtimeError')
+                : t('Failed')
+        : '';
 
     return (
         <div className={caseClassName}>
@@ -189,7 +206,7 @@ export default function CaseView(props: {
                                     }
                                 >
                                     &nbsp; &nbsp;
-                                    {result.pass ? t('Passed') : t('Failed')}
+                                    {statusLabel}
                                 </span>
                             </span>
                             <span className="exec-time">{timeText}</span>
@@ -273,6 +290,42 @@ export default function CaseView(props: {
                             value={output}
                         />
                     </div>
+                    {result != null &&
+                        runtimeError.isRuntimeError &&
+                        !running &&
+                        !checking && (
+                            <div className="error-panel runtime-error-box">
+                                <div className="error-panel-header">
+                                    <span className="error-panel-title">
+                                        <i className="codicon codicon-error"></i>
+                                        {t('runtimeError')}
+                                    </span>
+                                    <span className="error-panel-actions">
+                                        <span
+                                            className="error-panel-action"
+                                            onClick={() => {
+                                                const text =
+                                                    runtimeError.details
+                                                        ? `${runtimeError.summary}\n${runtimeError.details}`
+                                                        : runtimeError.summary;
+                                                copyToClipboard(text);
+                                            }}
+                                            title={t('copiedToClipboard')}
+                                        >
+                                            {t('copy')}
+                                        </span>
+                                    </span>
+                                </div>
+                                <div className="error-panel-summary selectable">
+                                    {runtimeError.summary}
+                                </div>
+                                {runtimeError.details && (
+                                    <pre className="selectable error-panel-output">
+                                        {trunctateStdout(runtimeError.details)}
+                                    </pre>
+                                )}
+                            </div>
+                        )}
                     {props.case.result != null && (
                         <div className="textarea-container">
                             {t('receivedOutputLabel')}
@@ -396,16 +449,27 @@ export default function CaseView(props: {
                                 copyToClipboard={copyToClipboard}
                             />
                         )}
-                    {stderror && stderror.length > 0 && (
-                        <div className="textarea-container">
-                            {t('standardError')}
-                            <TextareaAutosize
-                                className="selectable stderror-textarea"
-                                value={trunctateStdout(stderror)}
-                                readOnly
-                            />
-                        </div>
-                    )}
+                    {!runtimeError.isRuntimeError &&
+                        stderror &&
+                        stderror.length > 0 && (
+                            <div className="textarea-container">
+                                {t('standardError')}
+                                <div
+                                    className="clipboard"
+                                    onClick={() => {
+                                        copyToClipboard(stderror);
+                                    }}
+                                    title={t('copiedToClipboard')}
+                                >
+                                    {t('copy')}
+                                </div>
+                                <TextareaAutosize
+                                    className="selectable stderror-textarea"
+                                    value={trunctateStdout(stderror)}
+                                    readOnly
+                                />
+                            </div>
+                        )}
                 </>
             )}
         </div>
