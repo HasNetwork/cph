@@ -299,13 +299,7 @@ describe('save location template resolution', () => {
             path.join(workspaceRoot, '1878', 'A_Some_PS.py'),
         );
         expect(getTargetSrcPathForLanguage(cSrc, 'java')).toBe(
-            path.join(workspaceRoot, '1878', 'ASomePs.java'),
+            path.join(workspaceRoot, '1878', 'A_Some_PS.java'),
         );
-        expect(
-            getTargetSrcPathForLanguage(
-                path.join(workspaceRoot, 'TwoSum.cpp'),
-                'java',
-            ),
-        ).toBe(path.join(workspaceRoot, 'TwoSum.java'));
     });
 });

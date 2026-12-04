@@ -80,6 +80,16 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
                     }
 
                     case 'save': {
+                        if (
+                            this.problemPath &&
+                            path.resolve(this.problemPath).toLowerCase() !==
+                                path
+                                    .resolve(message.problem.srcPath)
+                                    .toLowerCase() &&
+                            !fs.existsSync(message.problem.srcPath)
+                        ) {
+                            break;
+                        }
                         saveProblem(message.problem.srcPath, message.problem);
                         break;
                     }
@@ -233,7 +243,14 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
         problem: Problem,
         targetLanguage: LangNames,
     ) {
-        const oldSrcPath = problem.srcPath;
+        const samePath = (a: string, b: string): boolean => {
+            const ra = path.resolve(a);
+            const rb = path.resolve(b);
+            return process.platform === 'win32'
+                ? ra.toLowerCase() === rb.toLowerCase()
+                : ra === rb;
+        };
+
         const targetExt = config.extensions[targetLanguage];
         if (!targetExt) {
             vscode.window.showErrorMessage(
@@ -242,10 +259,43 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
             return;
         }
 
-        const newSrcPath = getTargetSrcPathForLanguage(oldSrcPath, targetExt);
-        if (path.resolve(newSrcPath) === path.resolve(oldSrcPath)) {
+        const activeEditor = vscode.window.activeTextEditor;
+        const activePath =
+            activeEditor?.document.uri.scheme === 'file'
+                ? activeEditor.document.fileName
+                : undefined;
+        const oldSrcPath =
+            problem.srcPath && fs.existsSync(problem.srcPath)
+                ? problem.srcPath
+                : activePath || problem.srcPath;
+
+        if (!oldSrcPath) {
+            vscode.window.showErrorMessage(
+                'Could not determine the active problem source file.',
+            );
             return;
         }
+
+        const newSrcPath = getTargetSrcPathForLanguage(oldSrcPath, targetExt);
+        if (samePath(newSrcPath, oldSrcPath)) {
+            return;
+        }
+
+        globalThis.logger.log(
+            'Changing problem language:',
+            oldSrcPath,
+            '->',
+            newSrcPath,
+        );
+
+        const openDoc = vscode.workspace.textDocuments.find((d) =>
+            samePath(d.fileName, oldSrcPath),
+        );
+        const visibleEditor = vscode.window.visibleTextEditors.find((ed) =>
+            samePath(ed.document.fileName, oldSrcPath),
+        );
+        const targetViewColumn =
+            visibleEditor?.viewColumn ?? vscode.ViewColumn.One;
 
         const oldProbPath = getExistingProbLocation(oldSrcPath);
         const updatedProblem: Problem = {
@@ -254,16 +304,36 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
         };
 
         try {
-            const openDoc = vscode.workspace.textDocuments.find(
-                (d) => path.resolve(d.fileName) === path.resolve(oldSrcPath),
-            );
             if (openDoc && openDoc.isDirty) {
                 await openDoc.save();
             }
 
-            const newFileExists = fs.existsSync(newSrcPath);
+            let content = '';
+            if (openDoc) {
+                content = openDoc.getText();
+            } else if (fs.existsSync(oldSrcPath)) {
+                content = fs.readFileSync(oldSrcPath, 'utf8');
+            }
 
-            // Persist the new .prob file before renaming so editor change events find it immediately
+            let shouldRename = true;
+            let overwrite = false;
+            if (fs.existsSync(newSrcPath)) {
+                const choice = await vscode.window.showWarningMessage(
+                    `File "${path.basename(newSrcPath)}" already exists.`,
+                    'Overwrite',
+                    'Open Existing',
+                );
+                if (!choice) {
+                    return;
+                }
+                if (choice === 'Overwrite') {
+                    overwrite = true;
+                } else {
+                    shouldRename = false;
+                }
+            }
+
+            // Persist the new .prob file first so editor listeners find it immediately
             let newProbPath: string;
             if (oldProbPath) {
                 newProbPath = path.join(
@@ -285,37 +355,76 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
                 newProbPath = getExistingProbLocation(newSrcPath) || '';
             }
 
-            if (!newFileExists) {
+            if (shouldRename) {
+                const oldUri = vscode.Uri.file(oldSrcPath);
+                const newUri = vscode.Uri.file(newSrcPath);
+                let renamedViaVsCode = false;
+
                 if (fs.existsSync(oldSrcPath)) {
-                    const edit = new vscode.WorkspaceEdit();
-                    edit.renameFile(
-                        vscode.Uri.file(oldSrcPath),
-                        vscode.Uri.file(newSrcPath),
-                    );
-                    const renamed = await vscode.workspace.applyEdit(edit);
-                    if (!renamed && fs.existsSync(oldSrcPath)) {
-                        fs.renameSync(oldSrcPath, newSrcPath);
+                    try {
+                        await vscode.workspace.fs.rename(oldUri, newUri, {
+                            overwrite,
+                        });
+                        renamedViaVsCode = true;
+                    } catch (renameErr) {
+                        globalThis.logger.warn(
+                            'vscode.workspace.fs.rename failed, falling back to fs.renameSync',
+                            renameErr,
+                        );
                     }
 
-                    if (
-                        oldProbPath &&
-                        path.resolve(oldProbPath) !==
-                            path.resolve(newProbPath) &&
-                        fs.existsSync(oldProbPath)
-                    ) {
-                        fs.unlinkSync(oldProbPath);
+                    if (!renamedViaVsCode || !fs.existsSync(newSrcPath)) {
+                        if (fs.existsSync(oldSrcPath)) {
+                            fs.renameSync(oldSrcPath, newSrcPath);
+                        } else if (!fs.existsSync(newSrcPath)) {
+                            fs.writeFileSync(newSrcPath, content, 'utf8');
+                        }
                     }
                 } else {
                     const newDir = path.dirname(newSrcPath);
                     if (!fs.existsSync(newDir)) {
                         fs.mkdirSync(newDir, { recursive: true });
                     }
-                    fs.writeFileSync(newSrcPath, '');
+                    fs.writeFileSync(newSrcPath, content, 'utf8');
+                }
+
+                if (
+                    oldProbPath &&
+                    newProbPath &&
+                    !samePath(oldProbPath, newProbPath) &&
+                    fs.existsSync(oldProbPath)
+                ) {
+                    fs.unlinkSync(oldProbPath);
                 }
             }
 
-            const doc = await vscode.workspace.openTextDocument(newSrcPath);
-            await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
+            const doc = await vscode.workspace.openTextDocument(
+                vscode.Uri.file(newSrcPath),
+            );
+            await vscode.window.showTextDocument(doc, targetViewColumn);
+
+            // Close the stale tab for the old filename if still open
+            const tabGroupsApi = (vscode.window as any).tabGroups;
+            if (shouldRename && tabGroupsApi?.all) {
+                for (const group of tabGroupsApi.all) {
+                    for (const tab of group.tabs) {
+                        const tabUri = tab.input?.uri;
+                        if (
+                            tabUri &&
+                            tabUri.scheme === 'file' &&
+                            samePath(tabUri.fsPath, oldSrcPath)
+                        ) {
+                            try {
+                                await tabGroupsApi.close(tab);
+                            } catch {
+                                // Ignore if tab was already closed
+                            }
+                        }
+                    }
+                }
+            }
+
+            this.problemPath = newSrcPath;
             this.extensionToJudgeViewMessage({
                 command: 'new-problem',
                 problem: updatedProblem,

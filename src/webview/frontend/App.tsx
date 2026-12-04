@@ -175,6 +175,10 @@ function Judge(props: {
     const [selectedLanguage, setSelectedLanguage] =
         useState<LangNames>(currentLanguage);
 
+    useEffect(() => {
+        setSelectedLanguage(currentLanguage);
+    }, [currentLanguage]);
+
     const numPassed = cases.filter(
         (testCase) => testCase.result?.pass === true,
     ).length;
