@@ -16,7 +16,8 @@ When resolving merge conflicts between OURS (HEAD, this fork) and THEIRS (upstre
 2. Portable, non-absolute .prob file paths (src/utils/probPath.ts, portable .<filename>.prob naming, legacy hash fallback, relative srcPath stored on disk and hydrated in memory).
 3. Detecting .prob files first in the code file's .cph folder, then any configured probSaveLocation, then the workspace/project root's .cph folder.
 4. Configurable save location templates (cph.general.problemSaveLocation and cph.general.probSaveLocation in package.json, package.nls.json, preferences.ts, companion.ts, parser.ts, probPath.ts).
-5. The upstream sync and release workflow (.github/workflows/sync-upstream.yml and .github/scripts/resolve-conflicts.mjs).`;
+5. The upstream sync and release workflow (.github/workflows/sync-upstream.yml and .github/scripts/resolve-conflicts.mjs).
+6. The fork versioning scheme <main cph build>-hasnet (e.g. 2077.0.0-hasnet) in package.json and package-lock.json.`;
 
 function git(args, options = {}) {
     return execFileSync('git', args, {

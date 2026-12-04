@@ -119,6 +119,31 @@ jobs:
                     fi
                   fi
 
+                  # Ensure fork versioning scheme: <main cph build>-hasnet
+                  node -e '
+                    const fs = require("fs");
+                    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+                    const base = pkg.version.replace(/-hasnet$/, "");
+                    const target = `${base}-hasnet`;
+                    if (pkg.version !== target) {
+                      pkg.version = target;
+                      fs.writeFileSync("package.json", JSON.stringify(pkg, null, 4) + "\n");
+                    }
+                    if (fs.existsSync("package-lock.json")) {
+                      const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+                      let changed = false;
+                      if (lock.version !== target) { lock.version = target; changed = true; }
+                      if (lock.packages?.[""]?.version && lock.packages[""].version !== target) {
+                        lock.packages[""].version = target;
+                        changed = true;
+                      }
+                      if (changed) {
+                        fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 4) + "\n");
+                      }
+                    }
+                  '
+                  git add package.json package-lock.json
+
                   echo "had_conflicts=$HAD_CONFLICTS" >> "$GITHUB_OUTPUT"
 
             - name: Install dependencies
