@@ -151,11 +151,7 @@ export default function CaseView(props: {
     if (running || checking) {
         resultText = '...';
     }
-    const caseStatusClass = result
-        ? result.pass
-            ? 'passed'
-            : 'failed'
-        : '';
+    const caseStatusClass = result ? (result.pass ? 'passed' : 'failed') : '';
     const caseClassName =
         'case ' + (running || checking ? 'running' : caseStatusClass);
     const timeText = result?.timeOut ? t('timedOut') : result?.time + 'ms';

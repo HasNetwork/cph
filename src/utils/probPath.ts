@@ -34,9 +34,10 @@ export type ProblemMetadata = {
 };
 
 const sanitizePathSegment = (value: string): string => {
-    return value
-        .trim()
-        .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_')
+    return Array.from(value.trim())
+        .map((ch) => (ch.charCodeAt(0) < 32 ? '_' : ch))
+        .join('')
+        .replace(/[<>:"/\\|?*]+/g, '_')
         .replace(/\.{2,}/g, '_')
         .replace(/^_+|_+$/g, '');
 };
@@ -73,7 +74,9 @@ export const extractProblemMetadata = (
             }
         } else if (hostname === 'atcoder.jp') {
             judge = 'atcoder';
-            const match = pathname.match(/\/contests\/([^/]+)\/tasks\/([^/]+)/i);
+            const match = pathname.match(
+                /\/contests\/([^/]+)\/tasks\/([^/]+)/i,
+            );
             if (match) {
                 contestId = match[1];
                 const taskParts = match[2].split('_');

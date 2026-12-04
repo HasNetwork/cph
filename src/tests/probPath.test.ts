@@ -209,7 +209,13 @@ describe('save location template resolution', () => {
 
     test('resolves directory templates and file templates for code files', () => {
         expect(
-            resolveCodeSavePath('', workspaceRoot, cfProblem, 'A_Daytona.c', 'c'),
+            resolveCodeSavePath(
+                '',
+                workspaceRoot,
+                cfProblem,
+                'A_Daytona.c',
+                'c',
+            ),
         ).toBe(path.join(workspaceRoot, 'A_Daytona.c'));
 
         expect(

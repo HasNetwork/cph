@@ -1,10 +1,10 @@
 #!/bin/bash
 # Publish a new version of the extension to the marketplace
 
-# IF no pat exit
+# IF no pat skip gracefully
 if [ -z "$VSCE_PAT" ]; then
-  echo "VSCE_PAT is not set. Exiting."
-  exit 1
+  echo "VSCE_PAT is not set. Skipping Marketplace publish."
+  exit 0
 fi
 
 set -e

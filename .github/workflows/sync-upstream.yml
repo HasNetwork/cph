@@ -7,11 +7,11 @@ on:
     workflow_dispatch:
         inputs:
             upstream_ref:
-                description: 'Upstream branch or tag to merge from agrawal-d/cph'
+                description: 'Upstream branch or tag from agrawal-d/cph'
                 required: false
                 default: 'main'
             force_release:
-                description: 'Create a release even if upstream has no new commits'
+                description: 'Force a release even without upstream updates'
                 required: false
                 type: boolean
                 default: false
@@ -45,30 +45,40 @@ jobs:
               id: upstream
               env:
                   UPSTREAM_REF: ${{ inputs.upstream_ref || 'main' }}
+                  FORCE_RELEASE: ${{ inputs.force_release }}
               run: |
                   git remote add upstream https://github.com/agrawal-d/cph.git || git remote set-url upstream https://github.com/agrawal-d/cph.git
                   git fetch upstream "$UPSTREAM_REF" --tags
 
                   BEHIND_COUNT=$(git rev-list --count "HEAD..upstream/$UPSTREAM_REF")
                   UPSTREAM_SHA=$(git rev-parse --short "upstream/$UPSTREAM_REF")
+                  HAS_UPDATES="false"
+                  SHOULD_RELEASE="false"
+
+                  if [ "$BEHIND_COUNT" -gt 0 ]; then
+                    HAS_UPDATES="true"
+                    SHOULD_RELEASE="true"
+                    git log --oneline "HEAD..upstream/$UPSTREAM_REF" > /tmp/upstream_commits.txt
+                    cat /tmp/upstream_commits.txt
+                  elif [ "$FORCE_RELEASE" = "true" ]; then
+                    SHOULD_RELEASE="true"
+                  fi
+
                   echo "behind_count=$BEHIND_COUNT" >> "$GITHUB_OUTPUT"
                   echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
                   echo "upstream_ref=$UPSTREAM_REF" >> "$GITHUB_OUTPUT"
+                  echo "has_updates=$HAS_UPDATES" >> "$GITHUB_OUTPUT"
+                  echo "should_release=$SHOULD_RELEASE" >> "$GITHUB_OUTPUT"
 
                   echo "Commits ahead in upstream/$UPSTREAM_REF: $BEHIND_COUNT (HEAD: $UPSTREAM_SHA)"
 
-                  if [ "$BEHIND_COUNT" -gt 0 ]; then
-                    git log --oneline "HEAD..upstream/$UPSTREAM_REF" > /tmp/upstream_commits.txt
-                    cat /tmp/upstream_commits.txt
-                  fi
-
             - name: Exit early if already up to date
-              if: steps.upstream.outputs.behind_count == '0' && inputs.force_release != true
+              if: steps.upstream.outputs.should_release != 'true'
               run: |
                   echo "Repository is already up to date with agrawal-d/cph."
 
             - name: Setup Node.js
-              if: steps.upstream.outputs.behind_count != '0' || inputs.force_release == true
+              if: steps.upstream.outputs.should_release == 'true'
               uses: actions/setup-node@v4
               with:
                   node-version: 24
@@ -76,7 +86,7 @@ jobs:
 
             - name: Merge upstream and resolve conflicts
               id: merge
-              if: steps.upstream.outputs.behind_count != '0'
+              if: steps.upstream.outputs.has_updates == 'true'
               env:
                   UPSTREAM_REF: ${{ steps.upstream.outputs.upstream_ref }}
                   UPSTREAM_SHA: ${{ steps.upstream.outputs.upstream_sha }}
@@ -112,12 +122,12 @@ jobs:
                   echo "had_conflicts=$HAD_CONFLICTS" >> "$GITHUB_OUTPUT"
 
             - name: Install dependencies
-              if: steps.upstream.outputs.behind_count != '0' || inputs.force_release == true
+              if: steps.upstream.outputs.should_release == 'true'
               run: npm ci || npm install
 
             - name: Verify compilation, tests, and bundle
               id: verify
-              if: steps.upstream.outputs.behind_count != '0' || inputs.force_release == true
+              if: steps.upstream.outputs.should_release == 'true'
               env:
                   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
                   OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -149,9 +159,18 @@ jobs:
                   fi
 
                   echo "status=$VERIFY_STATUS" >> "$GITHUB_OUTPUT"
+                  if [ "$VERIFY_STATUS" -ne 0 ]; then
+                    echo "should_fail_pr=true" >> "$GITHUB_OUTPUT"
+                    echo "should_push=false" >> "$GITHUB_OUTPUT"
+                    echo "should_create_release=false" >> "$GITHUB_OUTPUT"
+                  else
+                    echo "should_fail_pr=false" >> "$GITHUB_OUTPUT"
+                    echo "should_push=${{ steps.upstream.outputs.has_updates }}" >> "$GITHUB_OUTPUT"
+                    echo "should_create_release=true" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: Open fallback PR if verification failed
-              if: (steps.upstream.outputs.behind_count != '0' || inputs.force_release == true) && steps.verify.outputs.status != '0'
+              if: steps.verify.outputs.should_fail_pr == 'true'
               env:
                   GH_TOKEN: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
                   UPSTREAM_SHA: ${{ steps.upstream.outputs.upstream_sha }}
@@ -171,7 +190,7 @@ jobs:
                   exit 1
 
             - name: Commit and push merged changes to main
-              if: steps.upstream.outputs.behind_count != '0' && steps.verify.outputs.status == '0'
+              if: steps.verify.outputs.should_push == 'true'
               env:
                   UPSTREAM_SHA: ${{ steps.upstream.outputs.upstream_sha }}
                   UPSTREAM_REF: ${{ steps.upstream.outputs.upstream_ref }}
@@ -182,11 +201,11 @@ jobs:
                   git push origin HEAD:main
 
             - name: Package VSIX extension
-              if: (steps.upstream.outputs.behind_count != '0' || inputs.force_release == true) && steps.verify.outputs.status == '0'
+              if: steps.verify.outputs.should_create_release == 'true'
               run: npx @vscode/vsce package --no-dependencies
 
             - name: Create GitHub Release and update latest-vsix
-              if: (steps.upstream.outputs.behind_count != '0' || inputs.force_release == true) && steps.verify.outputs.status == '0'
+              if: steps.verify.outputs.should_create_release == 'true'
               env:
                   GH_TOKEN: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
                   UPSTREAM_SHA: ${{ steps.upstream.outputs.upstream_sha }}

@@ -269,7 +269,9 @@ const createDotnetProject = async (
 
             if (exitcode !== 0 || signal !== null) {
                 const msg =
-                    `Exit code: ${exitcode ?? signal} Errors while creating new .NET project:\n` +
+                    `Exit code: ${
+                        exitcode ?? signal
+                    } Errors while creating new .NET project:\n` +
                     combinedOutput;
                 ocWrite(msg);
                 ocShow();
@@ -473,8 +475,9 @@ export const compileFile = async (srcPath: string): Promise<boolean> => {
                     : errorHeader;
 
                 ocWrite(
-                    `Exit code: ${exitcode ?? signal} Errors while compiling:\n` +
-                        combinedOutput,
+                    `Exit code: ${
+                        exitcode ?? signal
+                    } Errors while compiling:\n` + combinedOutput,
                 );
                 ocShow();
                 globalThis.logger.error('Compilation failed', errorMessage);

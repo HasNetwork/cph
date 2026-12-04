@@ -58,7 +58,10 @@ function stripMarkdownFences(text) {
 async function callGemini(systemPrompt, userPrompt) {
     const apiKey = process.env.GEMINI_API_KEY;
     const model = process.env.CONFLICT_RESOLVER_MODEL || 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const encodedModel = encodeURIComponent(model);
+    const encodedKey = encodeURIComponent(apiKey);
+    const base = 'https://generativelanguage.googleapis.com/v1beta/models';
+    const url = `${base}/${encodedModel}:generateContent?key=${encodedKey}`;
     const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -81,7 +84,13 @@ async function callGemini(systemPrompt, userPrompt) {
     return text;
 }
 
-async function callOpenAICompatible(endpoint, apiKey, model, systemPrompt, userPrompt) {
+async function callOpenAICompatible(
+    endpoint,
+    apiKey,
+    model,
+    systemPrompt,
+    userPrompt,
+) {
     const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -191,8 +200,9 @@ async function askAI(systemPrompt, userPrompt) {
         }
     }
 
+    const joined = errors.join('\n');
     throw new Error(
-        `No AI provider succeeded for conflict resolution:\n${errors.join('\n')}`,
+        `No AI provider succeeded for conflict resolution:\n${joined}`,
     );
 }
 
@@ -205,7 +215,9 @@ async function resolveFileConflict(filePath) {
     // Handle delete/modify conflicts cleanly
     if (statusCode === 'UD') {
         // Modified by us, deleted by upstream -> keep our version
-        console.log(`  Keeping fork-modified file deleted upstream: ${filePath}`);
+        console.log(
+            `  Keeping fork-modified file deleted upstream: ${filePath}`,
+        );
         git(['add', filePath]);
         return;
     }
@@ -222,7 +234,9 @@ async function resolveFileConflict(filePath) {
     }
 
     if (isBinaryFile(filePath)) {
-        console.log(`  Binary file conflict in ${filePath}: keeping upstream version`);
+        console.log(
+            `  Binary file conflict in ${filePath}: keeping upstream version`,
+        );
         git(['checkout', '--theirs', '--', filePath]);
         git(['add', filePath]);
         return;
@@ -269,8 +283,9 @@ ${content}`;
 
 async function fixBuildErrors(errorLogPath, changedFiles) {
     const errorLog = fs.readFileSync(errorLogPath, 'utf8').slice(0, 20000);
+    const count = changedFiles.length;
     console.log(
-        `Attempting AI fix for post-merge verification errors across ${changedFiles.length} file(s)...`,
+        `Attempting AI fix for post-merge errors across ${count} file(s)...`,
     );
 
     const filesPayload = changedFiles
@@ -291,11 +306,14 @@ Return a JSON object mapping relative file paths (only files that need changes) 
 {"path/to/file.ts": "<full file content>"}
 Return ONLY valid JSON with no markdown fences or extra commentary.`;
 
+    const filesText = filesPayload
+        .map((f) => `=== FILE: ${f.path} ===\n${f.content}`)
+        .join('\n\n');
     const userPrompt = `Verification error output:
 ${errorLog}
 
 Candidate files:
-${filesPayload.map((f) => `=== FILE: ${f.path} ===\n${f.content}`).join('\n\n')}`;
+${filesText}`;
 
     const rawResponse = await askAI(systemPrompt, userPrompt);
     const parsed = JSON.parse(stripMarkdownFences(rawResponse).trim());
@@ -348,7 +366,9 @@ async function main() {
     }
 
     if (hadLockfileConflict) {
-        console.log('Regenerating package-lock.json after package.json resolution...');
+        console.log(
+            'Regenerating package-lock.json after package.json resolution...',
+        );
         git(['checkout', '--theirs', '--', 'package-lock.json']);
         execSync('npm install --package-lock-only', { stdio: 'inherit' });
         git(['add', 'package-lock.json']);
