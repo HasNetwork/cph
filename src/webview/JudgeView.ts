@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import * as vscode from 'vscode';
 import {
     storeSubmitProblem,
@@ -6,9 +8,19 @@ import {
 } from '../companion';
 import config from '../config';
 import { killRunning } from '../executions';
-import { saveProblem } from '../parser';
-import { VSToWebViewMessage, WebviewToVSEvent } from '../types';
+import { getExistingProbLocation, saveProblem } from '../parser';
+import {
+    LangNames,
+    Problem,
+    VSToWebViewMessage,
+    WebviewToVSEvent,
+} from '../types';
 import { deleteProblemFile, getProblemForDocument } from '../utils';
+import {
+    getPortableProbFileName,
+    getTargetSrcPathForLanguage,
+    prepareProblemForSave,
+} from '../utils/probPath';
 import { runSingleAndSave } from './processRunSingle';
 import runAllAndSave from './processRunAll';
 import runTestCases from '../runTestCases';
@@ -199,6 +211,14 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
                         break;
                     }
 
+                    case 'change-language': {
+                        await this.changeProblemLanguage(
+                            message.problem,
+                            message.language,
+                        );
+                        break;
+                    }
+
                     default: {
                         globalThis.logger.error(
                             'Unknown event received from webview',
@@ -207,6 +227,105 @@ class JudgeViewProvider implements vscode.WebviewViewProvider {
                 }
             },
         );
+    }
+
+    private async changeProblemLanguage(
+        problem: Problem,
+        targetLanguage: LangNames,
+    ) {
+        const oldSrcPath = problem.srcPath;
+        const targetExt = config.extensions[targetLanguage];
+        if (!targetExt) {
+            vscode.window.showErrorMessage(
+                `Unsupported target language: ${targetLanguage}`,
+            );
+            return;
+        }
+
+        const newSrcPath = getTargetSrcPathForLanguage(oldSrcPath, targetExt);
+        if (path.resolve(newSrcPath) === path.resolve(oldSrcPath)) {
+            return;
+        }
+
+        const oldProbPath = getExistingProbLocation(oldSrcPath);
+        const updatedProblem: Problem = {
+            ...problem,
+            srcPath: newSrcPath,
+        };
+
+        try {
+            const openDoc = vscode.workspace.textDocuments.find(
+                (d) => path.resolve(d.fileName) === path.resolve(oldSrcPath),
+            );
+            if (openDoc && openDoc.isDirty) {
+                await openDoc.save();
+            }
+
+            const newFileExists = fs.existsSync(newSrcPath);
+
+            // Persist the new .prob file before renaming so editor change events find it immediately
+            let newProbPath: string;
+            if (oldProbPath) {
+                newProbPath = path.join(
+                    path.dirname(oldProbPath),
+                    getPortableProbFileName(newSrcPath),
+                );
+                const probDir = path.dirname(newProbPath);
+                if (!fs.existsSync(probDir)) {
+                    fs.mkdirSync(probDir, { recursive: true });
+                }
+                const toSave = prepareProblemForSave(
+                    updatedProblem,
+                    newSrcPath,
+                    newProbPath,
+                );
+                fs.writeFileSync(newProbPath, JSON.stringify(toSave));
+            } else {
+                saveProblem(newSrcPath, updatedProblem);
+                newProbPath = getExistingProbLocation(newSrcPath) || '';
+            }
+
+            if (!newFileExists) {
+                if (fs.existsSync(oldSrcPath)) {
+                    const edit = new vscode.WorkspaceEdit();
+                    edit.renameFile(
+                        vscode.Uri.file(oldSrcPath),
+                        vscode.Uri.file(newSrcPath),
+                    );
+                    const renamed = await vscode.workspace.applyEdit(edit);
+                    if (!renamed && fs.existsSync(oldSrcPath)) {
+                        fs.renameSync(oldSrcPath, newSrcPath);
+                    }
+
+                    if (
+                        oldProbPath &&
+                        path.resolve(oldProbPath) !==
+                            path.resolve(newProbPath) &&
+                        fs.existsSync(oldProbPath)
+                    ) {
+                        fs.unlinkSync(oldProbPath);
+                    }
+                } else {
+                    const newDir = path.dirname(newSrcPath);
+                    if (!fs.existsSync(newDir)) {
+                        fs.mkdirSync(newDir, { recursive: true });
+                    }
+                    fs.writeFileSync(newSrcPath, '');
+                }
+            }
+
+            const doc = await vscode.workspace.openTextDocument(newSrcPath);
+            await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
+            this.extensionToJudgeViewMessage({
+                command: 'new-problem',
+                problem: updatedProblem,
+            });
+        } catch (err: any) {
+            globalThis.logger.error('Failed to change problem language', err);
+            vscode.window.showErrorMessage(
+                `Failed to change language: ${err?.message || String(err)}`,
+            );
+        }
     }
 
     private sendExtLogs() {

@@ -225,6 +225,11 @@ export type OpenFile = {
     path: string;
 };
 
+export type ChangeLanguageCommand = {
+    command: 'change-language';
+    language: LangNames;
+} & WebviewMessageCommon;
+
 export type WebviewToVSEvent =
     | RunAllCommand
     | GetInitialProblem
@@ -241,7 +246,8 @@ export type WebviewToVSEvent =
     | GetExtLogs
     | SetHideOutputDiff
     | OpenSettings
-    | OpenFile;
+    | OpenFile
+    | ChangeLanguageCommand;
 
 export type RunningCommand = {
     command: 'running';

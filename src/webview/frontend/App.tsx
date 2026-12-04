@@ -10,6 +10,7 @@ import {
     RunningCommand,
     CheckingCommand,
     WebViewpersistenceState,
+    LangNames,
 } from '../../types';
 import CaseView from './CaseView';
 import Page from './Page';
@@ -98,6 +99,30 @@ function getLiveUserCount(): Promise<number> {
         });
 }
 
+const LANGUAGE_OPTIONS: { value: LangNames; label: string; ext: string }[] = [
+    { value: 'c', label: 'C', ext: 'c' },
+    { value: 'cpp', label: 'C++', ext: 'cpp' },
+    { value: 'python', label: 'Python', ext: 'py' },
+    { value: 'java', label: 'Java', ext: 'java' },
+    { value: 'kotlin', label: 'Kotlin', ext: 'kt' },
+    { value: 'rust', label: 'Rust', ext: 'rs' },
+    { value: 'go', label: 'Go', ext: 'go' },
+    { value: 'js', label: 'JavaScript', ext: 'js' },
+    { value: 'csharp', label: 'C#', ext: 'cs' },
+    { value: 'ruby', label: 'Ruby', ext: 'rb' },
+    { value: 'hs', label: 'Haskell', ext: 'hs' },
+    { value: 'cangjie', label: 'Cangjie', ext: 'cj' },
+];
+
+const detectLanguageFromPath = (srcPath: string): LangNames => {
+    const ext = (srcPath.split('.').pop() || '').toLowerCase();
+    if (ext === 'cc' || ext === 'cxx' || ext === 'cpp') {
+        return 'cpp';
+    }
+    const found = LANGUAGE_OPTIONS.find((opt) => opt.ext === ext);
+    return found ? found.value : 'cpp';
+};
+
 function Judge(props: {
     problem: Problem;
     updateProblem: (problem: Problem) => void;
@@ -141,6 +166,14 @@ function Judge(props: {
         !!problem.customCheckerPath,
     );
     const checkerInputRef = React.useRef<HTMLInputElement>(null);
+
+    const currentLanguage = detectLanguageFromPath(problem.srcPath);
+    const currentLanguageLabel =
+        LANGUAGE_OPTIONS.find((opt) => opt.value === currentLanguage)?.label ||
+        currentLanguage;
+    const [languageVisible, setLanguageVisible] = useState<boolean>(false);
+    const [selectedLanguage, setSelectedLanguage] =
+        useState<LangNames>(currentLanguage);
 
     const numPassed = cases.filter(
         (testCase) => testCase.result?.pass === true,
@@ -546,6 +579,22 @@ function Judge(props: {
                 path: checkerPath,
             });
         }
+    };
+
+    const toggleLanguage = () => {
+        setLanguageVisible((prev) => !prev);
+    };
+
+    const applyLanguageChange = () => {
+        if (selectedLanguage === currentLanguage) {
+            return;
+        }
+        sendMessageToVSCode({
+            command: 'change-language',
+            problem,
+            language: selectedLanguage,
+        });
+        setLanguageVisible(false);
     };
 
     const views: JSX.Element[] = [];
@@ -1041,26 +1090,77 @@ function Judge(props: {
                             )}
                         </div>
                     )}
-                    <button
-                        className={`btn btn-block ${
-                            problem.customCheckerPath?.trim()
-                                ? 'btn-orange'
-                                : ''
-                        }`}
-                        onClick={toggleChecker}
-                    >
-                        <span className="icon">
-                            <i
-                                className={`codicon codicon-chevron-${
-                                    checkerVisible ? 'up' : 'down'
-                                }`}
-                            ></i>
-                        </span>{' '}
-                        {problem.customCheckerPath?.trim()
-                            ? t('customCheckerEnabled')
-                            : t('customChecker')}
-                    </button>
+                    <div className="button-grid">
+                        <button
+                            className={`btn btn-block ${
+                                problem.customCheckerPath?.trim()
+                                    ? 'btn-orange'
+                                    : ''
+                            }`}
+                            onClick={toggleChecker}
+                        >
+                            <span className="icon">
+                                <i
+                                    className={`codicon codicon-chevron-${
+                                        checkerVisible ? 'up' : 'down'
+                                    }`}
+                                ></i>
+                            </span>{' '}
+                            {problem.customCheckerPath?.trim()
+                                ? t('customCheckerEnabled')
+                                : t('customChecker')}
+                        </button>
+                        <button
+                            className="btn btn-block"
+                            onClick={toggleLanguage}
+                            title={t('changeLanguage')}
+                        >
+                            <span className="icon">
+                                <i
+                                    className={`codicon codicon-chevron-${
+                                        languageVisible ? 'up' : 'down'
+                                    }`}
+                                ></i>
+                            </span>{' '}
+                            {t('language')}: {currentLanguageLabel}
+                        </button>
+                    </div>
                 </div>
+                {languageVisible && (
+                    <div className="pad-10 custom-checker-area">
+                        <div
+                            style={{
+                                display: 'flex',
+                                gap: '5px',
+                                alignItems: 'center',
+                            }}
+                        >
+                            <select
+                                className="language-select"
+                                value={selectedLanguage}
+                                onChange={(e) =>
+                                    setSelectedLanguage(
+                                        e.target.value as LangNames,
+                                    )
+                                }
+                            >
+                                {LANGUAGE_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                        {opt.label} (.{opt.ext})
+                                    </option>
+                                ))}
+                            </select>
+                            <button
+                                className="btn btn-green"
+                                style={{ margin: 0 }}
+                                onClick={applyLanguageChange}
+                                disabled={selectedLanguage === currentLanguage}
+                            >
+                                {t('apply')}
+                            </button>
+                        </div>
+                    </div>
+                )}
                 {checkerVisible && (
                     <div className="pad-10 custom-checker-area">
                         <div

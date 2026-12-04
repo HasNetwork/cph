@@ -9,6 +9,7 @@ import {
     getLegacyProbFileName,
     getPortableProbFileName,
     getStoredSrcPath,
+    getTargetSrcPathForLanguage,
     hydrateLoadedProblem,
     prepareProblemForSave,
     resolveCodeSavePath,
@@ -287,5 +288,24 @@ describe('save location template resolution', () => {
                 cfProblem,
             ),
         ).toBe(path.join(workspaceRoot, '1878', '.prob_meta', '.code.c.prob'));
+    });
+
+    test('computes target source path when changing problem language', () => {
+        const cSrc = path.join(workspaceRoot, '1878', 'A_Some_PS.c');
+        expect(getTargetSrcPathForLanguage(cSrc, 'cpp')).toBe(
+            path.join(workspaceRoot, '1878', 'A_Some_PS.cpp'),
+        );
+        expect(getTargetSrcPathForLanguage(cSrc, 'py')).toBe(
+            path.join(workspaceRoot, '1878', 'A_Some_PS.py'),
+        );
+        expect(getTargetSrcPathForLanguage(cSrc, 'java')).toBe(
+            path.join(workspaceRoot, '1878', 'ASomePs.java'),
+        );
+        expect(
+            getTargetSrcPathForLanguage(
+                path.join(workspaceRoot, 'TwoSum.cpp'),
+                'java',
+            ),
+        ).toBe(path.join(workspaceRoot, 'TwoSum.java'));
     });
 });

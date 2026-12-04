@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { Problem } from '../types';
+import { toPascalCase } from '../utilsPure';
 
 const LEGACY_HASH_REGEX = /^[0-9a-f]{32}$/i;
 
@@ -513,4 +514,30 @@ export const hydrateLoadedProblem = (
         ...problem,
         srcPath,
     };
+};
+
+/**
+ * Computes the destination source path when switching a problem to a different
+ * language extension. For Java, ensures the basename is a valid Java class
+ * identifier without underscores.
+ */
+export const getTargetSrcPathForLanguage = (
+    srcPath: string,
+    targetExt: string,
+): string => {
+    const parsed = path.parse(srcPath);
+    let baseName = parsed.name;
+    const ext = targetExt.replace(/^\./, '').toLowerCase();
+
+    if (ext === 'java') {
+        const isValidJavaClass = /^[A-Za-z$][A-Za-z0-9$]*$/.test(baseName);
+        if (!isValidJavaClass) {
+            baseName = toPascalCase(baseName.replace(/[^A-Za-z0-9_]+/g, '_'));
+        }
+        if (!baseName) {
+            baseName = 'Main';
+        }
+    }
+
+    return path.join(parsed.dir, `${baseName}.${ext}`);
 };
