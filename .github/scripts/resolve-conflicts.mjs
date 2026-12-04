@@ -376,9 +376,7 @@ async function main() {
 
     const remaining = getConflictedFiles();
     if (remaining.length > 0) {
-        throw new Error(
-            `Unresolved conflicts remain: ${remaining.join(', ')}`,
-        );
+        throw new Error(`Unresolved conflicts remain: ${remaining.join(', ')}`);
     }
 
     const recordFile = process.env.RESOLVED_FILES_LIST;
