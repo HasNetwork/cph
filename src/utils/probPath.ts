@@ -156,8 +156,11 @@ export const extractProblemMetadata = (
     }
 
     const groupStr = problem.group || '';
+    const groupParts = groupStr.split(' - ');
+    const normalizedGroup =
+        groupParts.length > 1 ? groupParts.slice(1).join(' - ') : groupStr;
+
     if (!contestId) {
-        const groupParts = groupStr.split(' - ');
         contestId =
             groupParts.length > 1
                 ? groupParts.slice(1).join('_')
@@ -173,7 +176,10 @@ export const extractProblemMetadata = (
         contestId: sanitizePathSegment(contestId) || 'contest',
         problemId: sanitizePathSegment(problemId) || 'problem',
         judge: sanitizePathSegment(judge) || 'judge',
-        group: sanitizePathSegment(groupStr) || 'group',
+        group:
+            sanitizePathSegment(normalizedGroup) ||
+            sanitizePathSegment(groupStr) ||
+            'group',
         name: sanitizePathSegment(problem.name || '') || 'problem',
     };
 };

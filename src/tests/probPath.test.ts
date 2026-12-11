@@ -181,6 +181,20 @@ describe('save location template resolution', () => {
             judge: 'codeforces',
             contestId: '1878',
             problemId: 'A',
+            group: 'Codeforces Round 900 (Div. 3)',
+        });
+
+        expect(
+            extractProblemMetadata({
+                name: 'A. Example',
+                url: 'https://codeforces.com/contest/1138/problem/A',
+                group: 'Codeforces - Codeforces Round 1138 (Div 3)',
+            }),
+        ).toMatchObject({
+            judge: 'codeforces',
+            contestId: '1138',
+            problemId: 'A',
+            group: 'Codeforces Round 1138 (Div 3)',
         });
 
         expect(
@@ -193,6 +207,7 @@ describe('save location template resolution', () => {
             judge: 'atcoder',
             contestId: 'abc311',
             problemId: 'a',
+            group: 'AtCoder Beginner Contest 311',
         });
 
         expect(
@@ -205,6 +220,7 @@ describe('save location template resolution', () => {
             judge: 'cses',
             contestId: 'problemset',
             problemId: '1068',
+            group: 'CSES Problem Set',
         });
     });
 
